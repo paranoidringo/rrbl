@@ -9,10 +9,11 @@
 <meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="manifest.json">
 <title>Read and Record BL</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cn-fontsource-source-han-serif-sc-vf/font.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <!--
   ============================================================
-  书斋 · 需求清单（v0.13.2）
+  书斋 · 需求清单（v0.14.0）
   ============================================================
   【目录索引】用 Ctrl+F 搜对应的关键字可快速定位
   ------------------------------------------------------------
@@ -43,10 +44,14 @@
   [20] 本地备份             搜 "20. 本地备份"
   [21] 事件委托             搜 "21. 事件委托"
   [22] 启动                 搜 "22. 启动"
+  [22] 启动                 搜 "22. 启动"
+  [23] 摘录分享图           搜 "23. 摘录分享图"
   ------------------------------------------------------------
-  【本版变更 v0.13.2】
-  - 摘录文本使用方案 2 的 SVG 图标作为装饰性引号
-  - 添加/编辑书籍弹窗恢复“总评分”滑块，不含子评分滑块
+  【本版变更 v0.14.0】
+  - 新增摘录分享图：三种排版风格、支持长按保存、两端对齐、避头尾
+  - 引入思源宋体作为分享图统一字体
+  - 优化分享图排版：书名置顶放大、增加留白、动态计算高度不截断
+  - 修复编辑摘录弹窗保存无反应；需求文档同步至 v0.14.0
   ============================================================
 -->
 <style>
@@ -219,6 +224,9 @@ h1,h2,h3{margin:0;font-weight:600}
 .quote-meta{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px;color:var(--sub)}
 .qbook{font-size:12px;color:var(--fg);font-weight:500;background:var(--soft);padding:3px 9px;border-radius:8px}
 .qedit{margin-left:auto;font-size:12px;color:var(--sub2)}
+.qshare{font-size:12px;color:var(--sub2)}
+.share-style-btn{padding:6px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;color:#555;font-size:12px}
+.share-style-btn.on{background:var(--fg);color:#fff;border-color:var(--fg)}
 .qdel{font-size:12px;color:var(--sub2)}
 
 .picker-results{margin-top:6px;max-height:220px;overflow-y:auto}
@@ -909,6 +917,7 @@ function quoteCard(q){
       <button class="qbook" data-act="openBook" data-id="${q.bookId}">${esc(b?b.title:'未知书籍')}</button>
       <span>${fmtDate(q.createdAt)}</span>
       <button class="qedit" data-act="editQuote" data-id="${q.id}">编辑</button>
+      <button class="qshare" data-act="shareQuote" data-id="${q.id}">分享</button>
       <button class="qdel" data-act="delQuote" data-id="${q.id}">删除</button>
     </div>
   </div>`;
@@ -1163,6 +1172,7 @@ function viewBook(id){
               <div class="quote-meta">
                 <span>${fmtDate(q.createdAt)}</span>
                 <button class="qedit" data-act="editQuote" data-id="${q.id}">编辑</button>
+                <button class="qshare" data-act="shareQuote" data-id="${q.id}">分享</button>
                 <button class="qdel" data-act="delQuote" data-id="${q.id}">删除</button>
               </div>
             </div>`).join('')
@@ -1363,7 +1373,7 @@ function viewSettings(){
       <div class="sec-h"><span>关于</span></div>
       <button class="setting-row" data-act="showRequirements">需求清单</button>
       <div class="setting-row plain">数据已启用云端同步（Supabase）</div>
-      <div class="setting-row plain">版本 0.13.2</div>
+      <div class="setting-row plain">版本 0.13.3</div>
     </div>
   </div>`;
 }
@@ -1490,10 +1500,18 @@ const REQ_DOC = `
   <ul>
     <li>今年读完、平均评分、藏书总数、状态分布、按月趋势</li>
   </ul>
-  <h3>9. 数据安全与性能（v0.13.2）</h3>
+  <h3>9. 摘录分享图（v0.14.0）</h3>
   <ul>
-    <li>添加/编辑书籍弹窗恢复“总评分”滑块，去除子评分，子评分数据在编辑时自动保留</li>
+    <li>摘录库和书籍详情新增分享按钮，生成纯代码 Canvas PNG 图片</li>
+    <li>三版背景实时切换：留白书签 / 信纸卡片 / 墨夜</li>
+    <li>思源宋体统一字体，书名置顶放大，四周留白 120px，长文动态增高不截断</li>
+    <li>排版优化：首尾双引号呼应、保留段落空行、标点避头尾、两端对齐</li>
+    <li>长按图片可保存到手机相册，桌面端支持直接下载</li>
+  </ul>
+  <h3>10. 数据安全与性能</h3>
+  <ul>
     <li>添加书籍重名提醒；标签/书单乐观更新；本地备份防抖</li>
+    <li>修复摘录编辑弹窗保存无反应；去除登录成功后多余的渲染</li>
   </ul>
 </div>`;
 
@@ -2162,6 +2180,26 @@ document.addEventListener('click', async (e)=>{
     case 'newQuote': openQuoteForm(); break;
     case 'newQuoteFor': openQuoteForm(id); break;
     case 'editQuote': openQuoteEditForm(id); break;
+    case 'shareQuote': openShareModal(id); break;
+    case 'switchShareStyle': {
+      shareState.styleKey = el.dataset.style;
+      document.querySelectorAll('.share-style-btn').forEach(btn=>{
+        btn.classList.toggle('on', btn.dataset.style === shareState.styleKey);
+      });
+      const box = document.getElementById('sharePreview');
+      if(box) box.innerHTML = '<div style="color:#b3b3b3;font-size:13px">正在生成…</div>';
+      renderSharePreview();
+      break;
+    }
+    case 'downloadShare': {
+      const img = document.querySelector('#sharePreview img');
+      if(!img) break;
+      const a = document.createElement('a');
+      a.href = img.src;
+      a.download = `摘录_${fmtDate(Date.now())}.png`;
+      a.click();
+      break;
+    }
     case 'pickQuoteBook': {
       const b = db.books.find(x=>x.id===id);
       if(!b) break;
@@ -2602,6 +2640,370 @@ document.addEventListener('change', (e)=>{
 });
 
 /* ============================================================
+   23. 摘录分享图
+   ============================================================ */
+const SHARE_FONT_FAMILY = '"Source Han Serif SC VF", "Songti SC", "STSong", serif';
+
+const SHARE_STYLES = {
+  a: {
+    name:'留白书签',
+    bg:'#ffffff',
+    titleColor:'#111111',
+    metaColor:'#9c9c9c',
+    textColor:'#333333',
+    markColor:'#ececec',
+    dividerColor:'#f0f0f0',
+    showDivider:false,
+    showQuoteMark:true,
+    showLeftRule:false,
+  },
+  b: {
+    name:'信纸卡片',
+    bg:'#f4efe6',
+    cardBg:'#fffdf8',
+    cardBorder:'#e7dfd0',
+    titleColor:'#2b2b2b',
+    metaColor:'#b5ab96',
+    textColor:'#2b2b2b',
+    markColor:'#dcd2bd',
+    showDivider:true, 
+    showQuoteMark:true,
+    showLeftRule:false,
+  },
+  c: {
+    name:'墨夜',
+    bg:'#17171b',
+    titleColor:'#f0f0f0',
+    metaColor:'#82828c',
+    textColor:'#ececed',
+    markColor:'#3b3b44',
+    showDivider:false,
+    showQuoteMark:true,
+    showLeftRule:true,
+    ruleColor:'#2e2e36',
+  },
+};
+
+function formatShareDate(ts){
+  const d = new Date(ts);
+  const m = String(d.getMonth()+1).padStart(2,'0');
+  const day = String(d.getDate()).padStart(2,'0');
+  return `${d.getFullYear()} · ${m} · ${day}`;
+}
+
+async function ensureShareFont(texts){
+  const sample = texts.filter(Boolean).join('').slice(0, 80) || '书';
+  const spec = `400 20px ${SHARE_FONT_FAMILY}`;
+  try{
+    await document.fonts.load(spec, sample);
+    await document.fonts.ready;
+  }catch(e){ console.warn('分享字体加载失败，使用后备字体', e); }
+}
+
+// 实现带字间距的自动换行
+const NO_LINE_START = /[，。！？；：、）】》”’」』]/;
+
+// 实现带字间距的自动换行（含标点悬挂避头尾）
+function wrapTextWithSpacing(ctx, text, maxWidth, letterSpacing){
+  const lines = [];
+  let line = '';
+  let currentWidth = 0;
+  
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const charWidth = ctx.measureText(ch).width + letterSpacing;
+    
+    if (currentWidth + charWidth > maxWidth && line) {
+      // 遇到超宽，判断是否是不可在行首的标点
+      if (NO_LINE_START.test(ch)) {
+        // 悬挂标点：强行将标点留在当前行
+        line += ch;
+        lines.push(line);
+        line = '';
+        currentWidth = 0;
+      } else {
+        // 正常换行
+        lines.push(line);
+        line = ch;
+        currentWidth = charWidth;
+      }
+    } else {
+      line += ch;
+      currentWidth += charWidth;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+// 普通带字间距绘制（用于书名、作者）
+function drawSpacedText(ctx, text, x, y, letterSpacing) {
+  let currentX = x;
+  for (const ch of text) {
+    ctx.fillText(ch, currentX, y);
+    currentX += ctx.measureText(ch).width + letterSpacing;
+  }
+}
+
+// 实现两端对齐的绘制（用于正文）
+function drawJustifiedLine(ctx, text, x, y, maxWidth, letterSpacing, isLastLine) {
+  if (!text) return;
+  // 最后一行或字数过少时，不强制拉伸
+  if (isLastLine || text.length <= 2) {
+    drawSpacedText(ctx, text, x, y, letterSpacing);
+    return;
+  }
+  
+  // 计算这一行文字本身的实际总宽度
+  let totalCharWidth = 0;
+  for (const ch of text) {
+    totalCharWidth += ctx.measureText(ch).width;
+  }
+  
+  // 计算两端对齐所需的字间距
+  let actualSpacing = (maxWidth - totalCharWidth) / (text.length - 1);
+  
+  // 如果算出的间距比基础间距还小（说明悬挂了标点超宽了），使用基础间距
+  if (actualSpacing < letterSpacing) {
+    actualSpacing = letterSpacing;
+  } 
+  // 防止字间距被拉伸得过大（例如某行只有三四个字）
+  else if (actualSpacing > letterSpacing * 2.5) {
+    actualSpacing = letterSpacing;
+  }
+
+  let currentX = x;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    ctx.fillText(ch, currentX, y);
+    currentX += ctx.measureText(ch).width + actualSpacing;
+  }
+}
+
+function drawQuoteMark(ctx, x, y, size, color){
+  ctx.save();
+  ctx.fillStyle = color;
+  const s = size / 24;
+  ctx.beginPath();
+  ctx.moveTo(x + 14.017*s, y + 21*s);
+  ctx.lineTo(x + 14.017*s, y + 13.609*s);
+  ctx.bezierCurveTo(x + 14.017*s, y + 7.905*s, x + 17.748*s, y + 4.039*s, x + 23*s, y + 3*s);
+  ctx.lineTo(x + 23.995*s, y + 5.151*s);
+  ctx.bezierCurveTo(x + 21.563*s, y + 6.068*s, x + 20*s, y + 8.789*s, x + 20*s, y + 11*s);
+  ctx.lineTo(x + 24*s, y + 11*s);
+  ctx.lineTo(x + 24*s, y + 21*s);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x, y + 21*s);
+  ctx.lineTo(x, y + 13.609*s);
+  ctx.bezierCurveTo(x, y + 7.905*s, x + 3.748*s, y + 4.039*s, x + 9*s, y + 3*s);
+  ctx.lineTo(x + 9.996*s, y + 5.151*s);
+  ctx.bezierCurveTo(x + 7.563*s, y + 6.068*s, x + 6*s, y + 8.789*s, x + 6*s, y + 11*s);
+  ctx.lineTo(x + 9.983*s, y + 11*s);
+  ctx.lineTo(x + 9.983*s, y + 21*s);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+// 右下角的后引号（将前引号旋转 180 度）
+function drawEndQuoteMark(ctx, x, y, size, color){
+  ctx.save();
+  ctx.translate(x + size, y + size);
+  ctx.scale(-1, -1);
+  drawQuoteMark(ctx, 0, 0, size, color);
+  ctx.restore();
+}
+
+async function buildShareCanvas(quote, book, styleKey){
+  const S = SHARE_STYLES[styleKey];
+  const W = 1080;
+  const padding = 120; 
+  const contentW = W - padding * 2;
+  
+  await ensureShareFont([quote.text, book.title, book.author || '']);
+
+  const measureCanvas = document.createElement('canvas');
+  const mctx = measureCanvas.getContext('2d');
+  const fontSize = 36; 
+  const letterSpacing = 4; 
+  const lineHeight = fontSize * 1.9; 
+  
+  mctx.font = `400 ${fontSize}px ${SHARE_FONT_FAMILY}`;
+  
+  const lines = [];
+  const paragraphs = quote.text.split(/\r?\n/);
+  for(let i=0; i<paragraphs.length; i++){
+    const p = paragraphs[i];
+    const plines = wrapTextWithSpacing(mctx, p, contentW, letterSpacing);
+    if (plines.length > 0) {
+       lines.push(...plines);
+    } else {
+       lines.push(''); 
+    }
+    if (i < paragraphs.length - 1) {
+      if (paragraphs[i+1].trim() !== '') {
+        lines.push('');
+      }
+    }
+  }
+
+  const titleSize = 56; 
+  const metaSize = 28;
+  const markSize = 56;
+  const endMarkSize = 48; 
+  const gapTitleToMeta = 24;
+  const gapMetaToMark = 60;
+  const gapMarkToText = 40;
+  const gapTextToEndMark = 40; 
+  const gapEndMarkToBottom = 120; 
+
+  let contentH = titleSize + gapTitleToMeta + metaSize + gapMetaToMark;
+  if(S.showQuoteMark) contentH += markSize + gapMarkToText;
+  contentH += (lines.length * lineHeight) + gapTextToEndMark + endMarkSize + gapEndMarkToBottom;
+
+  const H = Math.max(1440, padding * 2 + contentH);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  if(styleKey === 'b'){
+    ctx.fillStyle = S.bg; ctx.fillRect(0,0,W,H);
+    const cp = 48; 
+    const cx = cp, cy = cp;
+    const cw = W - cp * 2;
+    const ch = H - cp * 2;
+    ctx.fillStyle = S.cardBg; ctx.fillRect(cx,cy,cw,ch);
+    ctx.strokeStyle = S.cardBorder; ctx.lineWidth = 2; ctx.strokeRect(cx,cy,cw,ch);
+  } else {
+    ctx.fillStyle = S.bg; ctx.fillRect(0,0,W,H);
+  }
+
+  const startX = padding;
+  let currentY = padding;
+
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+
+  // 1. 最上方的书名
+  ctx.font = `600 ${titleSize}px ${SHARE_FONT_FAMILY}`;
+  ctx.fillStyle = S.titleColor;
+  let drawTitle = book.title;
+  if(ctx.measureText(drawTitle).width > contentW){
+    while(ctx.measureText(drawTitle + '…').width > contentW && drawTitle.length > 0){
+      drawTitle = drawTitle.slice(0, -1);
+    }
+    drawTitle += '…';
+  }
+  drawSpacedText(ctx, drawTitle, startX, currentY, 2);
+  currentY += titleSize + gapTitleToMeta;
+
+  // 2. 作者和日期
+  ctx.font = `400 ${metaSize}px ${SHARE_FONT_FAMILY}`;
+  ctx.fillStyle = S.metaColor;
+  let metaStr = formatShareDate(quote.createdAt);
+  if(book.author){
+    metaStr += `   ·   ${book.author}`;
+  }
+  drawSpacedText(ctx, metaStr, startX, currentY, 1.5);
+  currentY += metaSize;
+
+  // 分割线（仅B版）
+  if(S.showDivider){
+    currentY += 24;
+    ctx.strokeStyle = S.cardBorder;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(startX, currentY);
+    ctx.lineTo(startX + contentW, currentY);
+    ctx.stroke();
+    currentY += gapMetaToMark - 24;
+  } else {
+    currentY += gapMetaToMark;
+  }
+
+  // 3. 前引号
+  if(S.showQuoteMark){
+    drawQuoteMark(ctx, startX, currentY, markSize, S.markColor);
+    currentY += markSize + gapMarkToText;
+  }
+
+  // 4. 正文
+  ctx.font = `400 ${fontSize}px ${SHARE_FONT_FAMILY}`;
+  ctx.fillStyle = S.textColor;
+  
+  if(S.showLeftRule){
+    ctx.strokeStyle = S.ruleColor; ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(startX, currentY + 6);
+    ctx.lineTo(startX, currentY + lines.length * lineHeight - 10);
+    ctx.stroke();
+  }
+
+  const textX = S.showLeftRule ? startX + 40 : startX;
+  lines.forEach((ln, i) => {
+    // 判断是否为末尾最后一行实际文字
+    const isLastTextLine = (i === lines.length - 1) || (ln !== '' && i === lines.length - 1);
+    drawJustifiedLine(ctx, ln, textX, currentY + i * lineHeight, contentW, letterSpacing, isLastTextLine);
+  });
+
+  currentY += lines.length * lineHeight;
+
+  // 5. 右下角的后引号
+  if(S.showQuoteMark){
+    currentY += gapTextToEndMark;
+    const endMarkX = startX + contentW - endMarkSize;
+    drawEndQuoteMark(ctx, endMarkX, currentY, endMarkSize, S.markColor);
+  }
+
+  return canvas;
+}
+
+let shareState = { quoteId:null, styleKey:'a' };
+
+async function openShareModal(quoteId){
+  const q = db.quotes.find(x=>x.id===quoteId);
+  if(!q) return;
+  const b = db.books.find(x=>x.id===q.bookId);
+  if(!b){ alert('找不到对应的书'); return; }
+  shareState = { quoteId, styleKey:'a' };
+
+  openModal(`
+    <div class="modal-h">分享摘录</div>
+    <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+      <button class="share-style-btn on" data-act="switchShareStyle" data-style="a">留白书签</button>
+      <button class="share-style-btn" data-act="switchShareStyle" data-style="b">信纸卡片</button>
+      <button class="share-style-btn" data-act="switchShareStyle" data-style="c">墨夜</button>
+    </div>
+    <div id="sharePreview" style="display:flex;justify-content:center;min-height:320px;background:#f3f3f3;border-radius:14px;padding:16px;align-items:center">
+      <div style="color:#b3b3b3;font-size:13px">正在生成…</div>
+    </div>
+    <p class="hint" style="margin-top:12px">长按图片可保存到手机</p>
+    <div class="modal-actions">
+      <button type="button" class="btn-ghost" data-act="closeModal">关闭</button>
+      <button type="button" class="btn-primary" data-act="downloadShare">下载</button>
+    </div>
+  `);
+
+  await renderSharePreview();
+}
+
+async function renderSharePreview(){
+  const q = db.quotes.find(x=>x.id===shareState.quoteId);
+  if(!q) return;
+  const b = db.books.find(x=>x.id===q.bookId);
+  if(!b) return;
+  const canvas = await buildShareCanvas(q, b, shareState.styleKey);
+  const dataUrl = canvas.toDataURL('image/png');
+  const box = document.getElementById('sharePreview');
+  if(box){
+    box.innerHTML = `<img src="${dataUrl}" alt="摘录分享图" style="width:100%;max-width:300px;height:auto;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.12)">`;
+  }
+}
+
+/* ============================================================
    22. 启动
    ============================================================ */
 async function init() {
@@ -2638,7 +3040,6 @@ async function init() {
       }
       await Store.load();
       render();
-      renderTabbar();
     };
     return;
   }
