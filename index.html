@@ -3055,20 +3055,25 @@ function setSwipeHint(visible){
 function cleanupSwipeStyles(){
   const app = document.getElementById('app');
   if(app){
-    app.style.position = '';
-    app.style.top = '';
-    app.style.left = '';
-    app.style.width = '';
-    app.style.zIndex = '';
+    app.style.minHeight = '';
     app.style.background = '';
     app.style.transition = '';
     app.style.transform = '';
+    app.style.boxShadow = '';
+  }
+  const tabbar = document.getElementById('tabbar');
+  if(tabbar){
+    tabbar.style.transition = '';
+    tabbar.style.transform = '';
   }
   document.body.style.overflow = '';
   if(swipePrevEl && swipePrevEl.parentNode){
     swipePrevEl.parentNode.removeChild(swipePrevEl);
   }
   swipePrevEl = null;
+  
+  const btn = document.getElementById('backToTop');
+  if(btn) btn.style.opacity = '';
 }
 
 function cancelSwipe(){
@@ -3093,7 +3098,6 @@ function onSwipeStart(e){
   if(e.touches.length !== 1) return;
   if(!canSwipeBack()) return;
   
-  // 拦截输入框、横向滚动条(如书库状态栏)，防止误触
   if(e.target.closest('.chiprow') || e.target.closest('input') || e.target.closest('textarea')) return;
   
   const t = e.touches[0];
@@ -3122,40 +3126,59 @@ function onSwipeMove(e){
 
   if(!swipeState.decided){
     if(Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-    // 只认水平向右的滑动
     if(dx < 0 || Math.abs(dy) > Math.abs(dx)){
       cancelSwipe();
       return;
     }
     swipeState.decided = true;
 
-    // 1. 准备上一页的内容快照
+    // 1. 准备上一页的真实内容快照
     const prevRoute = navStack.length > 0 ? navStack[navStack.length - 1] : {name:'home', params:{}};
     let prevScrollY = 0;
-    if(prevRoute.name === 'library') prevScrollY = libraryScrollY; // 恢复书库的滚动位置
+    if(prevRoute.name === 'library') prevScrollY = libraryScrollY; 
     
     swipePrevEl = document.createElement('div');
     swipePrevEl.id = 'appPrev';
-    swipePrevEl.innerHTML = getViewHTML(prevRoute);
-    swipePrevEl.style.cssText = `position:fixed; top:-${prevScrollY}px; left:0; width:100%; z-index:1; background:#fff; pointer-events:none;`;
+    swipePrevEl.style.cssText = `position:fixed; inset:0; z-index:1; background:#fff; pointer-events:none; overflow:hidden;`;
+    
+    // 为上一页生成专属的底栏（保证高亮状态正确）
+    const prevTabbarHtml = (function(r){
+      const cur = TAB_ROUTE[r.name] || 'home';
+      return TABS.map(tb=>`
+        <button class="tab ${cur===tb.name?'on':''}" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 7px;color:${cur===tb.name?'var(--fg)':'var(--sub2)'};background:none;border:none;">
+          <span class="tab-ico">${ICONS[tb.name]}</span>
+          <span class="tab-lb">${tb.label}</span>
+        </button>`).join('');
+    })(prevRoute);
+
+    swipePrevEl.innerHTML = `
+      <div style="position:absolute; top:-${prevScrollY}px; left:0; right:0; min-height:100%;">
+        ${getViewHTML(prevRoute)}
+      </div>
+      <nav style="position:absolute; bottom:0; left:0; right:0; display:flex; background:rgba(255,255,255,.96); border-top:1px solid var(--line); z-index:50; padding-bottom:env(safe-area-inset-bottom);">
+        ${prevTabbarHtml}
+      </nav>
+    `;
     document.body.appendChild(swipePrevEl);
 
-    // 2. 锁定当前页并准备滑动
+    // 2. 准备当前页滑动（不改 position，保证整页阴影完整）
     const app = document.getElementById('app');
+    const tabbar = document.getElementById('tabbar');
     if(app){
-      app.style.position = 'fixed';
-      app.style.top = -swipeStartScrollY + 'px';
-      app.style.left = '0';
-      app.style.width = '100%';
-      app.style.zIndex = '2';
+      app.style.minHeight = '100vh'; // 强制占满全屏
       app.style.background = '#fff';
       app.style.transition = 'none';
-      // 产生向右滑动时的立体阴影效果
       app.style.boxShadow = '-8px 0 24px rgba(0,0,0,0.08)';
-      
-      // 锁定背景滚动
-      document.body.style.overflow = 'hidden';
     }
+    if(tabbar){
+      tabbar.style.transition = 'none';
+    }
+    
+    // 隐藏悬浮的回到顶部按钮，避免叠在两张图上
+    const btn = document.getElementById('backToTop');
+    if(btn) btn.style.opacity = '0';
+
+    document.body.style.overflow = 'hidden';
     setSwipeHint(true);
   }
 
@@ -3163,8 +3186,12 @@ function onSwipeMove(e){
     e.preventDefault();
     swipeState.dx = Math.max(0, dx);
     const translate = Math.min(swipeState.dx * 0.65, 160);
+    
+    // 内容和底栏一起平移，像个完整的卡片
     const app = document.getElementById('app');
+    const tabbar = document.getElementById('tabbar');
     if(app) app.style.transform = `translateX(${translate}px)`;
+    if(tabbar) tabbar.style.transform = `translateX(${translate}px)`;
 
     const ratio = Math.min(swipeState.dx / SWIPE_THRESHOLD, 1);
     const hint = document.getElementById('swipeBackHint');
@@ -3188,18 +3215,18 @@ function onSwipeEnd(){
   setSwipeHint(false);
 
   const app = document.getElementById('app');
-  if(!app){ cleanupSwipeStyles(); return; }
-
-  if(!wasDecided){
-    cleanupSwipeStyles();
-    return;
-  }
+  const tabbar = document.getElementById('tabbar');
+  if(!app || !wasDecided){ cleanupSwipeStyles(); return; }
 
   const shouldBack = dx > SWIPE_THRESHOLD || (velocity > SWIPE_VELOCITY && dx > 30);
 
   if(shouldBack){
     app.style.transition = 'transform .22s ease-out';
     app.style.transform = 'translateX(100%)';
+    if(tabbar){
+      tabbar.style.transition = 'transform .22s ease-out';
+      tabbar.style.transform = 'translateX(100%)';
+    }
     setTimeout(()=>{
       cleanupSwipeStyles();
       doSwipeBackAction();
@@ -3207,14 +3234,16 @@ function onSwipeEnd(){
   } else {
     app.style.transition = 'transform .2s ease-out';
     app.style.transform = 'translateX(0)';
+    if(tabbar){
+      tabbar.style.transition = 'transform .2s ease-out';
+      tabbar.style.transform = 'translateX(0)';
+    }
     setTimeout(()=>{
       cleanupSwipeStyles();
     }, 200);
   }
 }
 
-document.addEventListener('touchstart', onSwipeStart, {passive: true});
-document.addEventListener('touchend', onSwipeEnd, {passive: true});
 document.addEventListener('touchcancel', cancelSwipe, {passive: true});
 
 /* ============================================================
