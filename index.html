@@ -13,7 +13,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <!--
   ============================================================
-  书斋 · 需求清单（v0.14.1）
+  书斋 · 需求清单（v0.14.2）
   ============================================================
   【目录索引】用 Ctrl+F 搜对应的关键字可快速定位
   ------------------------------------------------------------
@@ -48,10 +48,10 @@
   [23] 摘录分享图           搜 "23. 摘录分享图"
   [24] 右滑返回手势         搜 "24. 右滑返回手势"
   ------------------------------------------------------------
-   【本版变更 v0.14.1】
-  - 新增全局右滑返回手势（左边缘 40px 起手，一路退回首页）
-  - 摘录分享图 v0.14.0：三种风格、两端对齐、避头尾、思源宋体
-  - 需求文档同步至 v0.14.1
+  【本版变更 v0.14.2】
+  - 右滑返回手势升级：全屏任意位置均可起手（排除输入框等区域）
+  - 右滑时支持展示真实的上一页内容快照，体验媲美原生 App
+  - 需求文档同步至 v0.14.2
   ============================================================
 -->
 <style>
@@ -884,23 +884,25 @@ document.getElementById('backToTop').addEventListener('click', ()=>{
 /* ============================================================
    5. 渲染入口
    ============================================================ */
+function getViewHTML(r){
+  switch(r.name){
+    case 'home':       return viewHome();
+    case 'library':    return viewLibrary();
+    case 'book':       return viewBook(r.params.id);
+    case 'tags':       return viewTags();
+    case 'quotes':     return viewQuotes();
+    case 'bookquotes': return viewBookQuotes(r.params.id);
+    case 'lists':      return viewLists();
+    case 'list':       return viewList(r.params.id);
+    case 'settings':   return viewSettings();
+    case 'stats':      return viewStats();
+    default:           return viewHome();
+  }
+}
+
 function render(){
   const app = document.getElementById('app');
-  let html = '';
-  switch(route.name){
-    case 'home':       html = viewHome(); break;
-    case 'library':    html = viewLibrary(); break;
-    case 'book':       html = viewBook(route.params.id); break;
-    case 'tags':       html = viewTags(); break;
-    case 'quotes':     html = viewQuotes(); break;
-    case 'bookquotes': html = viewBookQuotes(route.params.id); break;
-    case 'lists':      html = viewLists(); break;
-    case 'list':       html = viewList(route.params.id); break;
-    case 'settings':   html = viewSettings(); break;
-    case 'stats':      html = viewStats(); break;
-    default:           html = viewHome();
-  }
-  app.innerHTML = html;
+  app.innerHTML = getViewHTML(route);
   renderTabbar();
 }
 
@@ -1398,7 +1400,7 @@ function viewSettings(){
       <div class="sec-h"><span>关于</span></div>
       <button class="setting-row" data-act="showRequirements">需求清单</button>
       <div class="setting-row plain">数据已启用云端同步（Supabase）</div>
-      <div class="setting-row plain">版本 0.14.1</div>
+      <div class="setting-row plain">版本 0.14.2</div>
     </div>
   </div>`;
 }
@@ -3031,12 +3033,13 @@ async function renderSharePreview(){
 /* ============================================================
    24. 右滑返回手势
    ============================================================ */
-const SWIPE_EDGE = 40;        // 左边缘起手宽度
 const SWIPE_THRESHOLD = 80;   // 位移阈值 px
 const SWIPE_VELOCITY = 0.5;   // 速度阈值 px/ms
 
 let swipeState = null;
 let swipeMoveHandler = null;
+let swipePrevEl = null;
+let swipeStartScrollY = 0;
 
 function canSwipeBack(){
   if(document.getElementById('modalRoot').innerHTML.trim()) return false;
@@ -3049,6 +3052,25 @@ function setSwipeHint(visible){
   if(el) el.style.opacity = visible ? '1' : '0';
 }
 
+function cleanupSwipeStyles(){
+  const app = document.getElementById('app');
+  if(app){
+    app.style.position = '';
+    app.style.top = '';
+    app.style.left = '';
+    app.style.width = '';
+    app.style.zIndex = '';
+    app.style.background = '';
+    app.style.transition = '';
+    app.style.transform = '';
+  }
+  document.body.style.overflow = '';
+  if(swipePrevEl && swipePrevEl.parentNode){
+    swipePrevEl.parentNode.removeChild(swipePrevEl);
+  }
+  swipePrevEl = null;
+}
+
 function cancelSwipe(){
   if(swipeMoveHandler){
     document.removeEventListener('touchmove', swipeMoveHandler);
@@ -3056,11 +3078,7 @@ function cancelSwipe(){
   }
   swipeState = null;
   setSwipeHint(false);
-  const app = document.getElementById('app');
-  if(app){
-    app.style.transition = '';
-    app.style.transform = '';
-  }
+  cleanupSwipeStyles();
 }
 
 function doSwipeBackAction(){
@@ -3074,8 +3092,12 @@ function doSwipeBackAction(){
 function onSwipeStart(e){
   if(e.touches.length !== 1) return;
   if(!canSwipeBack()) return;
+  
+  // 拦截输入框、横向滚动条(如书库状态栏)，防止误触
+  if(e.target.closest('.chiprow') || e.target.closest('input') || e.target.closest('textarea')) return;
+  
   const t = e.touches[0];
-  if(t.clientX > SWIPE_EDGE) return;
+  swipeStartScrollY = window.scrollY;
 
   swipeState = {
     startX: t.clientX,
@@ -3100,13 +3122,40 @@ function onSwipeMove(e){
 
   if(!swipeState.decided){
     if(Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    // 只认水平向右的滑动
     if(dx < 0 || Math.abs(dy) > Math.abs(dx)){
       cancelSwipe();
       return;
     }
     swipeState.decided = true;
+
+    // 1. 准备上一页的内容快照
+    const prevRoute = navStack.length > 0 ? navStack[navStack.length - 1] : {name:'home', params:{}};
+    let prevScrollY = 0;
+    if(prevRoute.name === 'library') prevScrollY = libraryScrollY; // 恢复书库的滚动位置
+    
+    swipePrevEl = document.createElement('div');
+    swipePrevEl.id = 'appPrev';
+    swipePrevEl.innerHTML = getViewHTML(prevRoute);
+    swipePrevEl.style.cssText = `position:fixed; top:-${prevScrollY}px; left:0; width:100%; z-index:1; background:#fff; pointer-events:none;`;
+    document.body.appendChild(swipePrevEl);
+
+    // 2. 锁定当前页并准备滑动
     const app = document.getElementById('app');
-    if(app) app.style.transition = 'none';
+    if(app){
+      app.style.position = 'fixed';
+      app.style.top = -swipeStartScrollY + 'px';
+      app.style.left = '0';
+      app.style.width = '100%';
+      app.style.zIndex = '2';
+      app.style.background = '#fff';
+      app.style.transition = 'none';
+      // 产生向右滑动时的立体阴影效果
+      app.style.boxShadow = '-8px 0 24px rgba(0,0,0,0.08)';
+      
+      // 锁定背景滚动
+      document.body.style.overflow = 'hidden';
+    }
     setSwipeHint(true);
   }
 
@@ -3139,31 +3188,28 @@ function onSwipeEnd(){
   setSwipeHint(false);
 
   const app = document.getElementById('app');
-  if(!app) return;
+  if(!app){ cleanupSwipeStyles(); return; }
 
   if(!wasDecided){
-    app.style.transition = '';
-    app.style.transform = '';
+    cleanupSwipeStyles();
     return;
   }
 
   const shouldBack = dx > SWIPE_THRESHOLD || (velocity > SWIPE_VELOCITY && dx > 30);
 
   if(shouldBack){
-    app.style.transition = 'transform .18s ease-out';
+    app.style.transition = 'transform .22s ease-out';
     app.style.transform = 'translateX(100%)';
     setTimeout(()=>{
-      app.style.transition = '';
-      app.style.transform = '';
+      cleanupSwipeStyles();
       doSwipeBackAction();
-    }, 180);
+    }, 220);
   } else {
     app.style.transition = 'transform .2s ease-out';
     app.style.transform = 'translateX(0)';
     setTimeout(()=>{
-      app.style.transition = '';
-      app.style.transform = '';
-    }, 220);
+      cleanupSwipeStyles();
+    }, 200);
   }
 }
 
