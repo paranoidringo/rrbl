@@ -13,7 +13,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <!--
   ============================================================
-  书斋 · 需求清单（v0.14.0）
+  书斋 · 需求清单（v0.14.1）
   ============================================================
   【目录索引】用 Ctrl+F 搜对应的关键字可快速定位
   ------------------------------------------------------------
@@ -46,12 +46,12 @@
   [22] 启动                 搜 "22. 启动"
   [22] 启动                 搜 "22. 启动"
   [23] 摘录分享图           搜 "23. 摘录分享图"
+  [24] 右滑返回手势         搜 "24. 右滑返回手势"
   ------------------------------------------------------------
-  【本版变更 v0.14.0】
-  - 新增摘录分享图：三种排版风格、支持长按保存、两端对齐、避头尾
-  - 引入思源宋体作为分享图统一字体
-  - 优化分享图排版：书名置顶放大、增加留白、动态计算高度不截断
-  - 修复编辑摘录弹窗保存无反应；需求文档同步至 v0.14.0
+   【本版变更 v0.14.1】
+  - 新增全局右滑返回手势（左边缘 40px 起手，一路退回首页）
+  - 摘录分享图 v0.14.0：三种风格、两端对齐、避头尾、思源宋体
+  - 需求文档同步至 v0.14.1
   ============================================================
 -->
 <style>
@@ -276,6 +276,28 @@ h1,h2,h3{margin:0;font-weight:600}
 }
 #backToTop:active { background: var(--soft); }
 
+/* 右滑返回提示 */
+#swipeBackHint{
+  position: fixed;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0,0,0,.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #999;
+  z-index: 45;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s;
+}
+#swipeBackHint svg{width:20px;height:20px;display:block}
+
 #tabbar{position:fixed;left:0;right:0;bottom:0;display:flex;background:rgba(255,255,255,.96);backdrop-filter:saturate(180%) blur(12px);-webkit-backdrop-filter:saturate(180%) blur(12px);border-top:1px solid var(--line);z-index:50;padding-bottom:env(safe-area-inset-bottom)}
 .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 7px;color:var(--sub2)}
 .tab.on{color:var(--fg)}
@@ -369,6 +391,9 @@ h1,h2,h3{margin:0;font-weight:600}
 <button id="backToTop" aria-label="回到顶部">
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
 </button>
+<div id="swipeBackHint" aria-hidden="true">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+</div>
 
 <script>
 /* ============================================================
@@ -1373,7 +1398,7 @@ function viewSettings(){
       <div class="sec-h"><span>关于</span></div>
       <button class="setting-row" data-act="showRequirements">需求清单</button>
       <div class="setting-row plain">数据已启用云端同步（Supabase）</div>
-      <div class="setting-row plain">版本 0.14.0</div>
+      <div class="setting-row plain">版本 0.14.1</div>
     </div>
   </div>`;
 }
@@ -3002,6 +3027,149 @@ async function renderSharePreview(){
     box.innerHTML = `<img src="${dataUrl}" alt="摘录分享图" style="width:100%;max-width:300px;height:auto;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.12)">`;
   }
 }
+
+/* ============================================================
+   24. 右滑返回手势
+   ============================================================ */
+const SWIPE_EDGE = 40;        // 左边缘起手宽度
+const SWIPE_THRESHOLD = 80;   // 位移阈值 px
+const SWIPE_VELOCITY = 0.5;   // 速度阈值 px/ms
+
+let swipeState = null;
+let swipeMoveHandler = null;
+
+function canSwipeBack(){
+  if(document.getElementById('modalRoot').innerHTML.trim()) return false;
+  if(route.name === 'home' && navStack.length === 0) return false;
+  return true;
+}
+
+function setSwipeHint(visible){
+  const el = document.getElementById('swipeBackHint');
+  if(el) el.style.opacity = visible ? '1' : '0';
+}
+
+function cancelSwipe(){
+  if(swipeMoveHandler){
+    document.removeEventListener('touchmove', swipeMoveHandler);
+    swipeMoveHandler = null;
+  }
+  swipeState = null;
+  setSwipeHint(false);
+  const app = document.getElementById('app');
+  if(app){
+    app.style.transition = '';
+    app.style.transform = '';
+  }
+}
+
+function doSwipeBackAction(){
+  if(navStack.length > 0){
+    back();
+  } else if(route.name !== 'home'){
+    switchTab('home');
+  }
+}
+
+function onSwipeStart(e){
+  if(e.touches.length !== 1) return;
+  if(!canSwipeBack()) return;
+  const t = e.touches[0];
+  if(t.clientX > SWIPE_EDGE) return;
+
+  swipeState = {
+    startX: t.clientX,
+    startY: t.clientY,
+    dx: 0,
+    decided: false,
+    startTime: Date.now(),
+  };
+
+  if(!swipeMoveHandler){
+    swipeMoveHandler = onSwipeMove;
+    document.addEventListener('touchmove', swipeMoveHandler, {passive: false});
+  }
+}
+
+function onSwipeMove(e){
+  if(!swipeState) return;
+  if(e.touches.length !== 1){ cancelSwipe(); return; }
+  const t = e.touches[0];
+  const dx = t.clientX - swipeState.startX;
+  const dy = t.clientY - swipeState.startY;
+
+  if(!swipeState.decided){
+    if(Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    if(dx < 0 || Math.abs(dy) > Math.abs(dx)){
+      cancelSwipe();
+      return;
+    }
+    swipeState.decided = true;
+    const app = document.getElementById('app');
+    if(app) app.style.transition = 'none';
+    setSwipeHint(true);
+  }
+
+  if(swipeState.decided && e.cancelable){
+    e.preventDefault();
+    swipeState.dx = Math.max(0, dx);
+    const translate = Math.min(swipeState.dx * 0.65, 160);
+    const app = document.getElementById('app');
+    if(app) app.style.transform = `translateX(${translate}px)`;
+
+    const ratio = Math.min(swipeState.dx / SWIPE_THRESHOLD, 1);
+    const hint = document.getElementById('swipeBackHint');
+    if(hint) hint.style.opacity = String(0.35 + ratio * 0.65);
+  }
+}
+
+function onSwipeEnd(){
+  if(!swipeState) return;
+  const s = swipeState;
+  const wasDecided = s.decided;
+  const dx = s.dx;
+  const elapsed = Date.now() - s.startTime;
+  const velocity = dx / Math.max(elapsed, 1);
+
+  if(swipeMoveHandler){
+    document.removeEventListener('touchmove', swipeMoveHandler);
+    swipeMoveHandler = null;
+  }
+  swipeState = null;
+  setSwipeHint(false);
+
+  const app = document.getElementById('app');
+  if(!app) return;
+
+  if(!wasDecided){
+    app.style.transition = '';
+    app.style.transform = '';
+    return;
+  }
+
+  const shouldBack = dx > SWIPE_THRESHOLD || (velocity > SWIPE_VELOCITY && dx > 30);
+
+  if(shouldBack){
+    app.style.transition = 'transform .18s ease-out';
+    app.style.transform = 'translateX(100%)';
+    setTimeout(()=>{
+      app.style.transition = '';
+      app.style.transform = '';
+      doSwipeBackAction();
+    }, 180);
+  } else {
+    app.style.transition = 'transform .2s ease-out';
+    app.style.transform = 'translateX(0)';
+    setTimeout(()=>{
+      app.style.transition = '';
+      app.style.transform = '';
+    }, 220);
+  }
+}
+
+document.addEventListener('touchstart', onSwipeStart, {passive: true});
+document.addEventListener('touchend', onSwipeEnd, {passive: true});
+document.addEventListener('touchcancel', cancelSwipe, {passive: true});
 
 /* ============================================================
    22. 启动
