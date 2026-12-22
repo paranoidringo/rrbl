@@ -9,11 +9,10 @@
 <meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="manifest.json">
 <title>Read and Record BL</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cn-fontsource-source-han-serif-sc-vf/font.css">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- 外部字体与 Supabase SDK 均改为非阻塞加载 -->
 <!--
   ============================================================
-  书斋 · 需求清单（v0.14.1）
+  书斋 · 需求清单（v0.14.2）
   ============================================================
   【目录索引】用 Ctrl+F 搜对应的关键字可快速定位
   ------------------------------------------------------------
@@ -48,10 +47,12 @@
   [23] 摘录分享图           搜 "23. 摘录分享图"
   [24] 右滑返回手势         搜 "24. 右滑返回手势"
   ------------------------------------------------------------
-  【本版变更 v0.14.1】
-  - 新增全局右滑返回手势（极简触发版，无拖拽视觉，松手即返回）
-  - 摘录分享图 v0.14.0：三种风格、两端对齐、避头尾、思源宋体
-  - 需求文档同步至 v0.14.1
+  【本版变更 v0.14.2】
+  - 开屏性能：移除 head 外链思源宋体 CSS；Supabase SDK 移至 body 底部
+  - 分享图字体改用系统字体栈（iOS 苹方 / Android Noto Serif CJK）
+  - 分享图排版：正文字号 40px、字间距 2px、日期作者行 32px、日期用 / 分隔
+  - 分享图间距：书名与日期行间距 48px；后引号修正为 56px 与前引号一致
+  - 需求文档同步至 v0.14.2
   ============================================================
 -->
 <style>
@@ -369,6 +370,7 @@ h1,h2,h3{margin:0;font-weight:600}
 <button id="backToTop" aria-label="回到顶部">
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
 </button>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 /* ============================================================
    1. 常量
@@ -1374,7 +1376,7 @@ function viewSettings(){
       <div class="sec-h"><span>关于</span></div>
       <button class="setting-row" data-act="showRequirements">需求清单</button>
       <div class="setting-row plain">数据已启用云端同步（Supabase）</div>
-      <div class="setting-row plain">版本 0.14.1</div>
+      <div class="setting-row plain">版本 0.14.2</div>
     </div>
   </div>`;
 }
@@ -2643,7 +2645,7 @@ document.addEventListener('change', (e)=>{
 /* ============================================================
    23. 摘录分享图
    ============================================================ */
-const SHARE_FONT_FAMILY = '"Source Han Serif SC VF", "Songti SC", "STSong", serif';
+const SHARE_FONT_FAMILY = '"PingFang SC", "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif';
 
 const SHARE_STYLES = {
   a: {
@@ -2689,7 +2691,7 @@ function formatShareDate(ts){
   const d = new Date(ts);
   const m = String(d.getMonth()+1).padStart(2,'0');
   const day = String(d.getDate()).padStart(2,'0');
-  return `${d.getFullYear()} · ${m} · ${day}`;
+  return `${d.getFullYear()}/${m}/${day}`;
 }
 
 async function ensureShareFont(texts){
@@ -2827,11 +2829,11 @@ async function buildShareCanvas(quote, book, styleKey){
 
   const measureCanvas = document.createElement('canvas');
   const mctx = measureCanvas.getContext('2d');
-  const fontSize = 36; 
-  const letterSpacing = 4; 
+  const fontSize = 40; 
+  const letterSpacing = 2; 
   const lineHeight = fontSize * 1.9; 
   
-  mctx.font = `400 ${fontSize}px ${SHARE_FONT_FAMILY}`;
+  mctx.font = `300 ${fontSize}px ${SHARE_FONT_FAMILY}`;
   
   const lines = [];
   const paragraphs = quote.text.split(/\r?\n/);
@@ -2851,10 +2853,10 @@ async function buildShareCanvas(quote, book, styleKey){
   }
 
   const titleSize = 56; 
-  const metaSize = 28;
+  const metaSize = 32;
   const markSize = 56;
-  const endMarkSize = 48; 
-  const gapTitleToMeta = 24;
+  const endMarkSize = 56; 
+  const gapTitleToMeta = 48;
   const gapMetaToMark = 60;
   const gapMarkToText = 40;
   const gapTextToEndMark = 40; 
@@ -2932,7 +2934,7 @@ async function buildShareCanvas(quote, book, styleKey){
   }
 
   // 4. 正文
-  ctx.font = `400 ${fontSize}px ${SHARE_FONT_FAMILY}`;
+  ctx.font = `300 ${fontSize}px ${SHARE_FONT_FAMILY}`;
   ctx.fillStyle = S.textColor;
   
   if(S.showLeftRule){
@@ -3004,9 +3006,7 @@ async function renderSharePreview(){
   }
 }
 
-/* ============================================================
-   24. 右滑返回手势
-   ============================================================ */
+
 /* ============================================================
    24. 右滑返回手势（极简版）
    ============================================================ */
