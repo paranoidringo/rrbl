@@ -12,7 +12,7 @@
 <!-- 外部字体与 Supabase SDK 均改为非阻塞加载 -->
 <!--
   ============================================================
-  书斋 · 需求清单（v0.14.2）
+  书斋 · 需求清单（v0.14.3）
   ============================================================
   【目录索引】用 Ctrl+F 搜对应的关键字可快速定位
   ------------------------------------------------------------
@@ -47,12 +47,11 @@
   [23] 摘录分享图           搜 "23. 摘录分享图"
   [24] 右滑返回手势         搜 "24. 右滑返回手势"
   ------------------------------------------------------------
-  【本版变更 v0.14.2】
-  - 开屏性能：移除 head 外链思源宋体 CSS；Supabase SDK 移至 body 底部
-  - 分享图字体改用系统字体栈（iOS 苹方 / Android Noto Serif CJK）
-  - 分享图排版：正文字号 40px、字间距 2px、日期作者行 32px、日期用 / 分隔
-  - 分享图间距：书名与日期行间距 48px；后引号修正为 56px 与前引号一致
-  - 需求文档同步至 v0.14.2
+  【本版变更 v0.14.3】
+  - 分享图：入口统一 normalize('NFC')，修复 NFD 韩文拆字；正文字重固定 300
+  - 顶栏统一：标签页标题靠左、去掉回退箭头，与书库/摘录/书单一致
+  - 导航统一：子页面回退按钮左对齐顶格（书籍详情/书籍摘录/书单详情/阅读统计）
+  - 需求文档与代码版本号同步至 v0.14.3
   ============================================================
 -->
 <style>
@@ -78,6 +77,7 @@ h1,h2,h3{margin:0;font-weight:600}
 .topbar-title{font-size:16px;font-weight:600;flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .btn-icon{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:20px;line-height:1;color:var(--fg)}
 .btn-icon:active{background:var(--soft)}
+.btn-back{position:relative;left:-12px}
 .btn-text{font-size:14px;color:var(--fg);padding:6px 4px}
 .btn-mini{font-size:12px;padding:4px 8px;border-radius:8px;background:var(--soft);color:#555;white-space:nowrap}
 .btn-mini:disabled{opacity:.3}
@@ -1112,7 +1112,7 @@ function viewBook(id){
 
   return `<div class="page">
     <header class="topbar">
-      <button class="btn-icon" data-act="back">‹</button>
+      <button class="btn-icon btn-back" data-act="back">‹</button>
       <h1 class="topbar-title">书籍详情</h1>
       <button class="btn-text" data-act="editBook" data-id="${id}">编辑</button>
     </header>
@@ -1230,8 +1230,7 @@ function refreshRateDisplay(bookId){
 function viewTags(){
   return `<div class="page">
     <header class="topbar">
-      <button class="btn-icon" data-act="back">‹</button>
-      <h1 class="topbar-title">标签</h1>
+      <h1>标签</h1>
       <button class="btn-icon" data-act="newTag">＋</button>
     </header>
     <div class="search">
@@ -1291,7 +1290,7 @@ function viewBookQuotes(id){
   const qs = db.quotes.filter(q=>q.bookId===id).sort((a,c)=>c.createdAt-a.createdAt);
   return `<div class="page">
     <header class="topbar">
-      <button class="btn-icon" data-act="back">‹</button>
+      <button class="btn-icon btn-back" data-act="back">‹</button>
       <h1 class="topbar-title">${esc(b?b.title:'')}</h1>
       <button class="btn-icon" data-act="newQuoteFor" data-id="${id}">＋</button>
     </header>
@@ -1326,7 +1325,7 @@ function viewList(id){
   const books = l.bookIds.map(bid=>db.books.find(b=>b.id===bid)).filter(Boolean);
   return `<div class="page">
     <header class="topbar">
-      <button class="btn-icon" data-act="back">‹</button>
+      <button class="btn-icon btn-back" data-act="back">‹</button>
       <h1 class="topbar-title">${esc(l.name)}</h1>
       <button class="btn-text" data-act="renameList" data-id="${id}">重命名</button>
     </header>
@@ -1376,7 +1375,7 @@ function viewSettings(){
       <div class="sec-h"><span>关于</span></div>
       <button class="setting-row" data-act="showRequirements">需求清单</button>
       <div class="setting-row plain">数据已启用云端同步（Supabase）</div>
-      <div class="setting-row plain">版本 0.14.2</div>
+      <div class="setting-row plain">版本 0.14.3</div>
     </div>
   </div>`;
 }
@@ -1406,7 +1405,7 @@ function viewStats(){
 
   return `<div class="page">
     <header class="topbar">
-      <button class="btn-icon" data-act="back">‹</button>
+      <button class="btn-icon btn-back" data-act="back">‹</button>
       <h1 class="topbar-title">阅读统计</h1>
       <span style="width:34px"></span>
     </header>
@@ -1462,59 +1461,68 @@ const REQ_DOC = `
     <li>添加、删除、查询书籍；状态 5 种（底色区分）</li>
     <li>搜索支持书名 / 原名 / 作者 / 标签 / 地区 / 类型，200ms 防抖</li>
     <li>按评分排序（同分按书名），箭头用 SVG，可取消</li>
-    <li>分页：初始 25 条，每次加载更多 +25 条</li>
-    <li>加载更多后，右下角出现“回到顶部”悬浮按钮</li>
+    <li>标签全量自动换行显示，不再限制 3 个</li>
+    <li>分页：初始 25 条，每次加载更多 +25 条；加载更多后右下角出现“回到顶部”按钮</li>
   </ul>
   <h3>2. 书籍详情</h3>
   <ul>
     <li>顶部状态按钮组，点击直接切换状态</li>
-    <li>评分区：展示态（20px 总分 + 子评分网格，紧凑布局），点击图标底部弹窗编辑</li>
-    <li>评分独立保存，失败回滚，不更新 updatedAt</li>
+    <li>评分区：纯文字紧凑展示，点击调节图标弹出底部面板；拖动实时联动</li>
+    <li>评分独立保存，失败回滚</li>
     <li>简评：铅笔图标触发弹窗编辑，输入框 11 行</li>
     <li>标签 / 书单 / 摘录添加按钮统一为「＋」图标</li>
-    <li>标签弹窗：圆角框并排，末尾「+」新建</li>
-    <li>摘录初始 3 条，「展开更多 / 收起」</li>
+    <li>标签弹窗圆角框并排，点击切换，末尾「+」新建</li>
+    <li>摘录初始 3 条，超出显示「展开更多 / 收起」；操作含 编辑 / 分享 / 删除</li>
   </ul>
   <h3>3. 标签</h3>
   <ul>
-    <li>预置常用标签，可新建、重命名、删除；点击进书库筛选；标签页搜索</li>
+    <li>预置 14 个常用标签，可新建、重命名、删除；点击标签进书库筛选</li>
+    <li>标签页搜索；顶栏标题靠左、无回退箭头，与书库/摘录/书单一致</li>
   </ul>
   <h3>4. 摘录</h3>
   <ul>
-    <li>独立摘录库；按时间倒序；搜索防抖；书籍搜索（最近 5 条）；可编辑</li>
-    <li>摘录文本统一使用左上角 SVG 图标作为装饰性引号</li>
-    <li>首页“最近摘录”的书名支持点击跳转书籍详情</li>
+    <li>独立摘录库；按时间倒序；搜索防抖；书籍搜索最近 5 条；可编辑</li>
+    <li>摘录上方统一使用 SVG 图标作为装饰引号</li>
+    <li>首页“最近摘录”：书名可点击进详情；引号独立一行，书名与箭头第二行，正文第三行</li>
   </ul>
-  <h3>5. 书单</h3>
+  <h3>5. 摘录分享图</h3>
   <ul>
-    <li>自定义、排序；添加书籍支持搜索书名、作者、标签、地区、类型并即时刷新</li>
-    <li>书单内添加书籍打开弹窗时默认不展示长列表，提示输入搜索</li>
+    <li>入口：摘录库和书籍详情的每条摘录“编辑”前新增“分享”</li>
+    <li>底部面板实时生成 Canvas PNG；三种风格：留白书签 / 信纸卡片 / 墨夜</li>
+    <li>内容不包含感想；作者有值才显示；日期默认显示；书名置顶 56px，留白 120px</li>
+    <li>字体使用系统字体栈：iOS 优先苹方，Android 优先 Noto Serif CJK，不再外链思源宋体</li>
+    <li>排版：保留换行与段间空行、标点避头尾、两端对齐、行高 1.9</li>
+    <li>正文 40px、字重 300、字间距 2px；日期/作者行 32px，日期 YYYY/MM/DD</li>
+    <li>书名与日期行间距 48px；前后引号统一 56px</li>
+    <li>生成前统一 normalize('NFC')，修复 NFD 韩文拆字，不影响中英文数字</li>
+    <li>画布宽 1080px，高度动态计算（最短 1440px），长文不截断；长按保存 / 按钮下载</li>
   </ul>
-  <h3>6. 首页</h3>
+  <h3>6. 书单</h3>
+  <ul>
+    <li>自定义书单、手动排序；添加书籍支持搜索并即时刷新</li>
+    <li>打开添加弹窗默认不展示候选长列表，提示输入搜索</li>
+  </ul>
+  <h3>7. 首页</h3>
   <ul>
     <li>快捷入口、添加书籍、状态统计、正在读、最新动态、最近摘录</li>
     <li>默认标题「Read and Record BL」，点击改名，写入用户元数据</li>
   </ul>
-  <h3>7. 设置</h3>
+  <h3>8. 设置与统计</h3>
   <ul>
-    <li>JSON 导入导出、本地备份恢复、阅读统计、清空、退出登录</li>
+    <li>JSON 导入导出、本地备份恢复、清空数据、退出登录</li>
+    <li>阅读统计：今年读完、平均评分、藏书总数、状态分布、按月趋势</li>
   </ul>
-  <h3>8. 阅读统计</h3>
+  <h3>9. 交互、性能与顶栏统一</h3>
   <ul>
-    <li>今年读完、平均评分、藏书总数、状态分布、按月趋势</li>
+    <li>右滑返回手势：全屏起手（排除底栏/横滑区/输入框/弹窗），位移 >80px 或速度 >0.5px/ms 且位移 >30px 触发，无拖拽视觉</li>
+    <li>开屏性能：移除 head 外链字体 CSS；Supabase SDK 移至 body 底部</li>
+    <li>一级页（书库/摘录/书单/标签）标题靠左、无回退箭头</li>
+    <li>子页面回退箭头左对齐顶格（书籍详情/书籍摘录/书单详情/阅读统计）</li>
   </ul>
-  <h3>9. 摘录分享图（v0.14.0）</h3>
+  <h3>10. 数据安全与维护</h3>
   <ul>
-    <li>摘录库和书籍详情新增分享按钮，生成纯代码 Canvas PNG 图片</li>
-    <li>三版背景实时切换：留白书签 / 信纸卡片 / 墨夜</li>
-    <li>思源宋体统一字体，书名置顶放大，四周留白 120px，长文动态增高不截断</li>
-    <li>排版优化：首尾双引号呼应、保留段落空行、标点避头尾、两端对齐</li>
-    <li>长按图片可保存到手机相册，桌面端支持直接下载</li>
-  </ul>
-  <h3>10. 数据安全与性能</h3>
-  <ul>
-    <li>添加书籍重名提醒；标签/书单乐观更新；本地备份防抖</li>
-    <li>修复摘录编辑弹窗保存无反应；去除登录成功后多余的渲染</li>
+    <li>重名提醒；标签/书单乐观更新；本地备份防抖；编辑书籍保留子评分</li>
+    <li>文件头部目录索引，配合 Ctrl+F 定位；版本号统一 v0.14.3</li>
   </ul>
 </div>`;
 
@@ -2824,8 +2832,12 @@ async function buildShareCanvas(quote, book, styleKey){
   const W = 1080;
   const padding = 120; 
   const contentW = W - padding * 2;
+
+  const quoteText = String(quote.text || '').normalize('NFC');
+  const bookTitle = String(book.title || '').normalize('NFC');
+  const bookAuthor = String(book.author || '').normalize('NFC');
   
-  await ensureShareFont([quote.text, book.title, book.author || '']);
+  await ensureShareFont([quoteText, bookTitle, bookAuthor]);
 
   const measureCanvas = document.createElement('canvas');
   const mctx = measureCanvas.getContext('2d');
@@ -2836,7 +2848,7 @@ async function buildShareCanvas(quote, book, styleKey){
   mctx.font = `300 ${fontSize}px ${SHARE_FONT_FAMILY}`;
   
   const lines = [];
-  const paragraphs = quote.text.split(/\r?\n/);
+  const paragraphs = quoteText.split(/\r?\n/);
   for(let i=0; i<paragraphs.length; i++){
     const p = paragraphs[i];
     const plines = wrapTextWithSpacing(mctx, p, contentW, letterSpacing);
@@ -2893,7 +2905,7 @@ async function buildShareCanvas(quote, book, styleKey){
   // 1. 最上方的书名
   ctx.font = `600 ${titleSize}px ${SHARE_FONT_FAMILY}`;
   ctx.fillStyle = S.titleColor;
-  let drawTitle = book.title;
+  let drawTitle = bookTitle;
   if(ctx.measureText(drawTitle).width > contentW){
     while(ctx.measureText(drawTitle + '…').width > contentW && drawTitle.length > 0){
       drawTitle = drawTitle.slice(0, -1);
@@ -2907,8 +2919,8 @@ async function buildShareCanvas(quote, book, styleKey){
   ctx.font = `400 ${metaSize}px ${SHARE_FONT_FAMILY}`;
   ctx.fillStyle = S.metaColor;
   let metaStr = formatShareDate(quote.createdAt);
-  if(book.author){
-    metaStr += `   ·   ${book.author}`;
+  if(bookAuthor){
+    metaStr += `   ·   ${bookAuthor}`;
   }
   drawSpacedText(ctx, metaStr, startX, currentY, 1.5);
   currentY += metaSize;
