@@ -101,6 +101,11 @@ h1,h2,h3{margin:0;font-weight:600}
 .hero-hi:active{opacity:.55}
 .hero-hi-edit{font-size:13px;color:var(--sub2);font-weight:400;line-height:1;flex-shrink:0}
 .hero-meta{font-size:13px;color:var(--sub);margin-top:4px}
+.hstatbar{display:grid;grid-template-columns:repeat(4,1fr);background:var(--soft);border-radius:14px;padding:14px 0;margin-top:6px}
+.hstat{text-align:center;position:relative;padding:2px 4px}
+.hstat:not(:last-child)::after{content:'';position:absolute;right:0;top:50%;transform:translateY(-50%);width:1px;height:24px;background:#e6e6e6}
+.hstat-n{font-size:20px;font-weight:600;line-height:1.2;color:var(--fg);font-variant-numeric:tabular-nums}
+.hstat-l{font-size:11px;color:var(--sub);margin-top:4px}
 .quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .qcard{border:1px solid var(--line);border-radius:14px;padding:12px 8px;text-align:center;background:#fff}
 .qcard:active{background:var(--soft)}
@@ -960,27 +965,28 @@ function viewHome(){
     <header class="hero">
       <div class="hero-date">${fmtCnDate(new Date())}</div>
       <button class="hero-hi" data-act="renameHomeTitle">${esc(title)}<span class="hero-hi-edit">✎</span></button>
-      <div class="hero-meta">共 ${books.length} 本 · 已读 ${counts.done} 本 · 均分 ${avg}</div>
     </header>
 
-    <div class="quick">
-      <button class="qcard" data-act="switchTab" data-tab="library"><div class="qcard-l">书库</div><div class="qcard-s">${books.length} 本</div></button>
-      <button class="qcard" data-act="switchTab" data-tab="quotes"><div class="qcard-l">摘录</div><div class="qcard-s">${db.quotes.length} 条</div></button>
-      <button class="qcard" data-act="switchTab" data-tab="lists"><div class="qcard-l">书单</div><div class="qcard-s">${db.lists.length} 个</div></button>
-      <button class="qcard" data-act="go" data-to="tags"><div class="qcard-l">标签</div><div class="qcard-s">${db.tags.length} 个</div></button>
+    <div class="hstatbar">
+      <div class="hstat">
+        <div class="hstat-n">${books.length}</div>
+        <div class="hstat-l">藏书</div>
+      </div>
+      <div class="hstat">
+        <div class="hstat-n">${counts.done}</div>
+        <div class="hstat-l">已读</div>
+      </div>
+      <div class="hstat">
+        <div class="hstat-n">${counts.reading}</div>
+        <div class="hstat-l">在读</div>
+      </div>
+      <div class="hstat">
+        <div class="hstat-n">${avg}</div>
+        <div class="hstat-l">均分</div>
+      </div>
     </div>
 
     <button class="addbook" data-act="newBook"><span class="plus">＋</span> 添加书籍</button>
-
-    <section class="sec">
-      <div class="sec-h"><span>阅读状态</span></div>
-      <div class="statgrid">
-        ${STATUSES.map(s=>`<div class="stat" data-act="filterStatus" data-status="${s.key}">
-          <div class="stat-n">${counts[s.key]}</div>
-          <div class="stat-l">${s.label}</div>
-        </div>`).join('')}
-      </div>
-    </section>
 
     ${reading.length?`<section class="sec">
       <div class="sec-h"><span>正在读</span><a data-act="filterStatus" data-status="reading">全部</a></div>
@@ -988,7 +994,7 @@ function viewHome(){
     </section>`:''}
 
     <section class="sec">
-      <div class="sec-h"><span>最新动态</span><a data-act="switchTab" data-tab="library">书库</a></div>
+      <div class="sec-h"><span>最新动态</span></div>
       ${recentActivity.length
         ? recentActivity.map(b=>`<button class="minirow" data-act="openBook" data-id="${b.id}">
             <span class="minirow-t">${esc(b.title)}</span>
@@ -999,7 +1005,7 @@ function viewHome(){
     </section>
 
     <section class="sec">
-      <div class="sec-h"><span>最近摘录</span><a data-act="switchTab" data-tab="quotes">全部</a></div>
+      <div class="sec-h"><span>最近摘录</span></div>
       ${recentQuotes.length
         ? recentQuotes.map(homeQuote).join('')
         : '<div class="empty">还没有摘录</div>'}
@@ -1030,6 +1036,10 @@ function viewLibrary(){
     <div class="chiprow">
       <button class="chip ${libSort.byRating?'on':''}" data-act="toggleRatingSort" style="display:inline-flex;align-items:center;gap:4px">
         评分排序 ${ratingArrow}
+      </button>
+      <button class="chip" data-act="go" data-to="tags" style="display:inline-flex;align-items:center;gap:5px">
+        标签管理
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
       </button>
     </div>
     ${libFilter.tag?`<div class="chiprow"><button class="chip on" data-act="clearTagFilter">标签：${esc(libFilter.tag)} ✕</button></div>`:''}
@@ -3033,6 +3043,8 @@ function canSwipeBack(){
 function doSwipeBackAction(){
   if(navStack.length > 0){
     back();
+  } else if(route.name === 'tags'){
+    switchTab('library');
   } else if(route.name !== 'home'){
     switchTab('home');
   }
